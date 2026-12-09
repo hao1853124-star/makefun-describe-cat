@@ -1,66 +1,68 @@
 #!/usr/bin/env python3
-"""Describe Your Cat in One Line entry.
+"""Describe Your Cat in One Line entry runner.
 
-Reads the line from entry.txt shipped beside this script, validates
-it against the competition gate (UTF-8, 1-200 chars, non-blank, single
-line, no BOM, no trailing newline), writes it to the output
-directory, and verifies the round-trip.
+Loads the single-line entry from entry.txt next to this file, checks it
+against the bounty gate, copies it to the output directory, and then
+re-reads the copy to prove the round trip is byte-for-byte exact.
 """
 
 import os
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ENTRY_FILE = HERE / "entry.txt"
-OUTPUT_DIR = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-OUTPUT_FILE = OUTPUT_DIR / "entry.txt"
+SCRIPT_DIR = Path(__file__).resolve().parent
+SOURCE = SCRIPT_DIR / "entry.txt"
+OUT_DIR = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+DEST = OUT_DIR / "entry.txt"
 
-MIN_CHARS = 1
 MAX_CHARS = 200
+MAX_BYTES = 400
+TERMINATORS = (".", "!", "?", '"')
 
 
-def load_entry() -> str:
-    raw = ENTRY_FILE.read_bytes()
-    if raw.startswith(b"\xef\xbb\xbf"):
-        raise ValueError("entry must not start with a UTF-8 BOM")
-    if raw.endswith(b"\n") or raw.endswith(b"\r"):
-        raise ValueError("entry must not end with a newline")
-    if len(raw) > 400:
-        raise ValueError(f"entry must be at most 400 bytes, got {len(raw)}")
-    return raw.decode("utf-8")  # raises UnicodeDecodeError if invalid
+def read_source() -> str:
+    data = SOURCE.read_bytes()
+    if data[:3] == b"\xef\xbb\xbf":
+        raise SystemExit("entry.txt must not begin with a UTF-8 BOM")
+    if data[-1:] in (b"\n", b"\r"):
+        raise SystemExit("entry.txt must not end with a newline")
+    if len(data) > MAX_BYTES:
+        raise SystemExit(f"entry.txt is {len(data)} bytes, over the {MAX_BYTES} cap")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit("entry.txt is not valid UTF-8")
 
 
-def validate(text: str) -> None:
+def check_gate(text: str) -> None:
+    problems = []
     if "\n" in text or "\r" in text:
-        raise ValueError("entry must be a single line")
+        problems.append("must be a single line")
     if not text.strip():
-        raise ValueError("entry must not be only whitespace")
+        problems.append("must not be only whitespace")
     if text != text.strip():
-        raise ValueError("entry must not have leading or trailing whitespace")
+        problems.append("must not have leading or trailing whitespace")
     if "  " in text:
-        raise ValueError("entry must not contain double spaces")
-    if not text.endswith((".", "!", "?", '"')):
-        raise ValueError("entry must end with terminal punctuation")
-    if not MIN_CHARS <= len(text) <= MAX_CHARS:
-        raise ValueError(
-            f"entry must be {MIN_CHARS}-{MAX_CHARS} chars, got {len(text)}"
-        )
+        problems.append("must not contain double spaces")
+    if not text.endswith(TERMINATORS):
+        problems.append("must end with terminal punctuation")
+    if not 1 <= len(text) <= MAX_CHARS:
+        problems.append(f"must be 1-{MAX_CHARS} chars, got {len(text)}")
+    if problems:
+        raise SystemExit("entry rejected: " + "; ".join(problems))
 
 
-def main() -> int:
-    text = load_entry()
-    validate(text)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    OUTPUT_FILE.write_text(text, encoding="utf-8")
-    round_tripped = OUTPUT_FILE.read_text(encoding="utf-8")
-    if round_tripped != text:
-        raise ValueError("round-trip verification failed: output differs from entry")
-    if OUTPUT_FILE.read_bytes() != ENTRY_FILE.read_bytes():
-        raise ValueError("round-trip verification failed: output bytes differ")
-    print(f"OK: {len(text)} chars -> {OUTPUT_FILE}")
+def run() -> int:
+    text = read_source()
+    check_gate(text)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    DEST.write_text(text, encoding="utf-8")
+    if DEST.read_bytes() != SOURCE.read_bytes():
+        raise SystemExit("round-trip check failed: output bytes differ")
+    words = len(text.split())
+    print(f"OK: {len(text)} chars, {words} words -> {DEST}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())
