@@ -44,6 +44,8 @@ def check_gate(text: str) -> None:
         problems.append("must not have leading or trailing whitespace")
     if "  " in text:
         problems.append("must not contain double spaces")
+    if "\t" in text:
+        problems.append("must not contain tabs")
     if not text.endswith(TERMINATORS):
         problems.append("must end with terminal punctuation")
     if not 1 <= len(text) <= MAX_CHARS:
